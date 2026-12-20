@@ -70,11 +70,11 @@ git remote add origin https://github.com/<your-username>/<your-repo>.git
 git push -u origin main
 ```
 
-### 2. Enable GitHub Pages via GitHub Actions
+### 2. Allow Actions to publish & select the `gh-pages` branch
 
-1. Open your repository on GitHub.
-2. Go to **Settings → Pages**.
-3. Under **Build and deployment → Source**, choose **GitHub Actions**.
+1. Push your code to `main`—the workflow will build `dist/` and publish it automatically to a `gh-pages` branch (no `configure-pages` API error).
+2. On GitHub, go to **Settings → Actions → General → Workflow permissions** and make sure **Read and write permissions** is enabled.
+3. Open **Settings → Pages → Build and deployment → Source**, choose **Deploy from a branch**, then select **`gh-pages`** and **`/ (root)`**, and click **Save**.
 
 ### 3. Deploy
 
@@ -82,8 +82,8 @@ Every push to `main` (or manual trigger under **Actions → Deploy to GitHub Pag
 
 1. Install dependencies (`npm install`).
 2. Compute the correct Vite `--base` path (`/` for `<username>.github.io` user sites, or `/<your-repo>/` for project sites).
-3. Run type-checking (`npm run lint`) and build (`npm run build`).
-4. Publish `dist/` to GitHub Pages.
+3. Run type-checking (`npm run lint`) and build (`npm run build`) with `.nojekyll`.
+4. Push `dist/` to the `gh-pages` branch.
 
 Your live site will be available at:
 
