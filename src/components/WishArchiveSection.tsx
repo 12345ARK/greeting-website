@@ -7,6 +7,7 @@ import {
 } from '../types/wishes';
 import { filterWishes, formatWishDate } from '../utils/newYearLogic';
 import { SealGlyph } from './SealGlyph';
+import lanternBackdrop from '../assets/images/lantern_sky_backdrop_1797775975703.jpg';
 
 interface WishArchiveSectionProps {
   wishes: WishRecord[];
@@ -45,7 +46,7 @@ export function WishArchiveSection({
       {/* Atmospheric sky lantern tint layered lightly over the live 3D sky */}
       <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
         <img
-          src="/src/assets/images/lantern_sky_backdrop_1797775975703.jpg"
+          src={lanternBackdrop}
           alt=""
           referrerPolicy="no-referrer"
           className="w-full h-full object-cover object-bottom opacity-24"
