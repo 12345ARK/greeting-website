@@ -1,0 +1,6 @@
+{
+  "name": "Meridian 2027",
+  "description": "An interactive New Year 2027 wishing observatory with live fireworks, sky lanterns, world countdown, and shareable sealed greeting cards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
