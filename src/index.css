@@ -325,6 +325,23 @@
   animation: cue-glide 2.4s ease-in-out infinite;
 }
 
+/* Expanding golden celebration ring when a wish is sealed */
+@keyframes seal-ring-pulse {
+  0% {
+    transform: scale(0.97);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.065);
+    opacity: 0;
+  }
+}
+
+.animate-seal-ring-pulse {
+  animation: seal-ring-pulse 860ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-meridian-slow,
   .animate-meridian-reverse,
@@ -340,7 +357,8 @@
   .animate-mote-a,
   .animate-mote-b,
   .animate-mote-c,
-  .animate-card-emboss {
+  .animate-card-emboss,
+  .animate-seal-ring-pulse {
     animation: none !important;
   }
   .card-3d-inner {

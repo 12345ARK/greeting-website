@@ -1,8 +1,7 @@
-import QRCode from 'qrcode';
 import { GREETING_PRESETS } from '../types/moods';
 import { CARD_THEMES, SEAL_LABELS, type WishDraft } from '../types/wishes';
-import { encodeWishParams } from './newYearLogic';
 import { drawStickerOnCanvas } from './drawStickerCanvas';
+import { buildWishShareUrl, drawQrCodeOnCanvas } from './qrCode';
 
 function wrapLines(
   ctx: CanvasRenderingContext2D,
@@ -118,36 +117,25 @@ export async function downloadWishCardPng(draft: WishDraft): Promise<void> {
   ctx.font = '500 18px "Plus Jakarta Sans", sans-serif';
   ctx.fillText(`With warmth, ${draft.sender.trim()}`, width / 2, 668);
 
-  // Scannable QR Code linking back to the interactive sealed envelope
-  const shareUrl = `${window.location.origin}${window.location.pathname}?${encodeWishParams(draft)}`;
-  try {
-    const qrDataUrl = await QRCode.toDataURL(shareUrl, {
-      margin: 1,
-      width: 112,
-      color: {
-        dark: draft.theme === 'ivory' ? '#1C1917' : '#F5EFE3',
-        light: '#00000000',
-      },
-    });
-    const qrImg = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = reject;
-      img.src = qrDataUrl;
-    });
-    const qrX = 96;
-    const qrY = height - 196;
-    ctx.strokeStyle = palette.border;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(qrX - 8, qrY - 8, 108, 108);
-    ctx.drawImage(qrImg, qrX, qrY, 92, 92);
+  // Render user-placed stickers and festive stamps beneath the QR plate and seal
+  // so decorative stickers never obscure the scannable QR code
+  if (draft.stickers && draft.stickers.length > 0) {
+    for (const sticker of draft.stickers) {
+      drawStickerOnCanvas(ctx, sticker, width, height, palette.accent, palette.ink);
+    }
+  }
+
+  // Scannable dark-on-white vector QR Code linking back to the interactive sealed envelope
+  const shareUrl = buildWishShareUrl(draft);
+  const qrSize = 142;
+  const qrX = 86;
+  const qrY = 562;
+  const qrDrawn = drawQrCodeOnCanvas(ctx, shareUrl, qrX, qrY, qrSize, 2);
+  if (qrDrawn) {
     ctx.fillStyle = palette.muted;
-    ctx.textAlign = 'left';
-    ctx.font = '500 11px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('SCAN TO UNSEAL', qrX - 8, qrY + 118);
     ctx.textAlign = 'center';
-  } catch {
-    // Gracefully skip QR if canvas image decoding fails
+    ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('SCAN TO UNSEAL', qrX + qrSize / 2, qrY + qrSize + 20);
   }
 
   // Wax / Hanko seal circle
@@ -162,15 +150,9 @@ export async function downloadWishCardPng(draft: WishDraft): Promise<void> {
   ctx.stroke();
 
   ctx.fillStyle = palette.sealInk;
+  ctx.textAlign = 'center';
   ctx.font = '500 12px "Plus Jakarta Sans", sans-serif';
   ctx.fillText(SEAL_LABELS[draft.seal].split(' ').pop()?.toUpperCase() ?? '2027', sealX, sealY + 4);
-
-  // Render user-placed stickers and festive stamps
-  if (draft.stickers && draft.stickers.length > 0) {
-    for (const sticker of draft.stickers) {
-      drawStickerOnCanvas(ctx, sticker, width, height, palette.accent, palette.ink);
-    }
-  }
 
   // Trigger download
   const dataUrl = canvas.toDataURL('image/png');

@@ -41,6 +41,7 @@ function loadInitialWishes(): WishRecord[] {
 
 export default function App() {
   const skyRef = useRef<Meridian3DHandle | null>(null);
+  const sealScrollTimerRef = useRef<number | null>(null);
   const [wishes, setWishes] = useState<WishRecord[]>(() => loadInitialWishes());
   const [filter, setFilter] = useState<WishFilter>('all');
   const [saluteActive, setSaluteActive] = useState(false);
@@ -85,6 +86,11 @@ export default function App() {
       setDraft(shared);
       setEnvelopeDraft(shared);
     }
+    return () => {
+      if (sealScrollTimerRef.current !== null) {
+        window.clearTimeout(sealScrollTimerRef.current);
+      }
+    };
   }, []);
 
   const handleToggleSound = () => {
@@ -122,7 +128,13 @@ export default function App() {
     setFilter('mine');
     skyRef.current?.launchLantern(`For ${record.recipient}`);
     skyRef.current?.launchSalute();
-    document.getElementById('wishes')?.scrollIntoView({ behavior: 'smooth' });
+    if (sealScrollTimerRef.current !== null) {
+      window.clearTimeout(sealScrollTimerRef.current);
+    }
+    // Let the confetti burst play visibly inside the studio before scrolling to the archive
+    sealScrollTimerRef.current = window.setTimeout(() => {
+      document.getElementById('wishes')?.scrollIntoView({ behavior: 'smooth' });
+    }, 1350);
   };
 
   const handleDeleteWish = (id: string) => {

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check, Copy, Download, MailOpen, Send } from 'lucide-react';
 import { GREETING_PRESETS, type GreetingLocaleId } from '../types/moods';
 import {
@@ -19,15 +19,17 @@ import {
   type WishValidationErrors,
 } from '../types/wishes';
 import {
-  encodeWishParams,
   hasValidationErrors,
   POETIC_TEMPLATES,
   validateWishDraft,
 } from '../utils/newYearLogic';
+import { buildWishShareUrl } from '../utils/qrCode';
 import { downloadWishCardPng } from '../utils/exportCard';
 import { GreetingCardPreview } from './GreetingCardPreview';
 import { SealGlyph } from './SealGlyph';
 import { StickerArt } from './StickerArt';
+import { ConfettiBurstCanvas } from './ConfettiBurstCanvas';
+import type { ConfettiPoint } from '../utils/confetti';
 
 interface WishStudioSectionProps {
   draft: WishDraft;
@@ -56,6 +58,24 @@ export function WishStudioSection({
   const [copiedLink, setCopiedLink] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [selectedStickerId, setSelectedStickerId] = useState<string | null>(null);
+  const [confettiBurstKey, setConfettiBurstKey] = useState(0);
+  const [confettiOrigins, setConfettiOrigins] = useState<{
+    primary: ConfettiPoint | null;
+    secondary: ConfettiPoint | null;
+  }>({ primary: null, secondary: null });
+  const [justSealed, setJustSealed] = useState(false);
+
+  const cardWrapRef = useRef<HTMLDivElement | null>(null);
+  const submitBtnRef = useRef<HTMLButtonElement | null>(null);
+  const sealedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (sealedTimerRef.current !== null) {
+        window.clearTimeout(sealedTimerRef.current);
+      }
+    };
+  }, []);
 
   const stickers = draft.stickers ?? [];
   const canAddMoreStickers = stickers.length < MAX_CARD_STICKERS;
@@ -118,14 +138,40 @@ export function WishStudioSection({
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!ensureValid()) return;
+
+    // Anchor confetti burst at the greeting card preview (wax seal / center) & submit button
+    const cardRect = cardWrapRef.current?.getBoundingClientRect();
+    const btnRect = submitBtnRef.current?.getBoundingClientRect();
+    const primary: ConfettiPoint | null = cardRect
+      ? {
+          x: cardRect.left + cardRect.width * 0.56,
+          y: cardRect.top + Math.min(cardRect.height * 0.52, 240),
+        }
+      : null;
+    const secondary: ConfettiPoint | null = btnRect
+      ? {
+          x: btnRect.left + btnRect.width * 0.5,
+          y: btnRect.top + btnRect.height * 0.5,
+        }
+      : null;
+
+    setConfettiOrigins({ primary, secondary });
+    setConfettiBurstKey((k) => k + 1);
+    setJustSealed(true);
+    if (sealedTimerRef.current !== null) {
+      window.clearTimeout(sealedTimerRef.current);
+    }
+    sealedTimerRef.current = window.setTimeout(() => {
+      setJustSealed(false);
+    }, 1850);
+
     onReleaseLantern(draft);
-    showTempStatus(`Lantern released for ${draft.recipient.trim()}.`);
+    showTempStatus(`Wish sealed — lantern released for ${draft.recipient.trim()}.`);
   };
 
   const handleCopyShareLink = async () => {
     if (!ensureValid()) return;
-    const query = encodeWishParams(draft);
-    const url = `${window.location.origin}${window.location.pathname}?${query}`;
+    const url = buildWishShareUrl(draft);
     try {
       await navigator.clipboard.writeText(url);
       setCopiedLink(true);
@@ -177,13 +223,24 @@ export function WishStudioSection({
         {/* Mobile-first order: live animated card sits ABOVE form on phones/tablets */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
           {/* Animated 3D Card Preview */}
-          <div className="order-1 lg:order-2 lg:col-span-7 lg:sticky lg:top-24">
+          <div
+            ref={cardWrapRef}
+            className="order-1 lg:order-2 lg:col-span-7 lg:sticky lg:top-24 relative"
+          >
+            {justSealed && (
+              <div
+                key={confettiBurstKey}
+                aria-hidden="true"
+                className="absolute -inset-2 rounded-3xl border border-[#E5C27A]/70 pointer-events-none animate-seal-ring-pulse"
+              />
+            )}
             <GreetingCardPreview
               draft={draft}
               selectedStickerId={selectedStickerId}
               onSelectSticker={setSelectedStickerId}
               onUpdateSticker={handleUpdateSticker}
               onRemoveSticker={handleRemoveSticker}
+              onOpenQrEnvelope={onPreviewEnvelope}
             />
           </div>
 
@@ -490,11 +547,25 @@ export function WishStudioSection({
             {/* Primary & Secondary Actions */}
             <div className="pt-1 space-y-2.5">
               <button
+                ref={submitBtnRef}
                 type="submit"
-                className="w-full min-h-[46px] px-5 py-3 text-sm font-medium rounded-lg bg-[#E5C27A] text-[#0A0D16] hover:bg-[#F0D394] active:scale-[0.99] transition-all inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                className={`w-full min-h-[46px] px-5 py-3 text-sm font-medium rounded-lg active:scale-[0.99] transition-all inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap ${
+                  justSealed
+                    ? 'bg-[#F0D394] text-[#0A0D16] ring-2 ring-[#E5C27A]/55'
+                    : 'bg-[#E5C27A] text-[#0A0D16] hover:bg-[#F0D394]'
+                }`}
               >
-                <Send className="w-4 h-4" aria-hidden="true" />
-                Release Lantern &amp; Save
+                {justSealed ? (
+                  <>
+                    <Check className="w-4 h-4" aria-hidden="true" />
+                    Wish Sealed!
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-4 h-4" aria-hidden="true" />
+                    Release Lantern &amp; Save
+                  </>
+                )}
               </button>
 
               <div className="grid grid-cols-3 gap-2">
@@ -543,6 +614,13 @@ export function WishStudioSection({
           </form>
         </div>
       </div>
+
+      <ConfettiBurstCanvas
+        burstKey={confettiBurstKey}
+        theme={draft.theme}
+        primaryOrigin={confettiOrigins.primary}
+        secondaryOrigin={confettiOrigins.secondary}
+      />
     </section>
   );
 }

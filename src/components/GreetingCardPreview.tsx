@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import QRCode from 'qrcode';
-import { Minus, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
+import { Check, Copy, Download, Minus, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { GREETING_PRESETS } from '../types/moods';
 import { clampSticker, STICKER_MAP, type PlacedSticker } from '../types/stickers';
 import { CARD_THEMES, SEAL_LABELS, type WishDraft } from '../types/wishes';
-import { encodeWishParams } from '../utils/newYearLogic';
+import { decodeWishParams } from '../utils/newYearLogic';
+import {
+  buildWishShareUrl,
+  downloadQrPng,
+  generateScannableQrDataUrl,
+} from '../utils/qrCode';
 import { SealGlyph, WaxSealBadge } from './SealGlyph';
 import { StickerArt } from './StickerArt';
 
@@ -16,6 +20,7 @@ interface GreetingCardPreviewProps {
   onSelectSticker?: (id: string | null) => void;
   onUpdateSticker?: (id: string, next: Partial<PlacedSticker>) => void;
   onRemoveSticker?: (id: string) => void;
+  onOpenQrEnvelope?: (decoded: WishDraft) => void;
 }
 
 function CornerFlourish({
@@ -58,12 +63,16 @@ export function GreetingCardPreview({
   onSelectSticker,
   onUpdateSticker,
   onRemoveSticker,
+  onOpenQrEnvelope,
 }: GreetingCardPreviewProps) {
   const palette = CARD_THEMES[draft.theme];
   const preset = GREETING_PRESETS[draft.locale ?? 'en'];
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 35 });
   const [flipped, setFlipped] = useState(false);
   const [qrUrl, setQrUrl] = useState<string | null>(null);
+  const [qrError, setQrError] = useState(false);
+  const [copiedQrLink, setCopiedQrLink] = useState(false);
+  const [shareUrl, setShareUrl] = useState('');
   const frontFaceRef = useRef<HTMLDivElement | null>(null);
   const draggingIdRef = useRef<string | null>(null);
   const canEditStickers = Boolean(onUpdateSticker && onRemoveSticker);
@@ -76,28 +85,21 @@ export function GreetingCardPreview({
   useEffect(() => {
     let cancelled = false;
     if (typeof window === 'undefined') return;
-    const shareUrl = `${window.location.origin}${window.location.pathname}?${encodeWishParams({
-      ...draft,
-      recipient: draft.recipient.trim() || 'Someone Dear',
-      sender: draft.sender.trim() || 'Your Name',
-      message:
-        draft.message.trim() ||
-        'May 2027 meet you with unhurried mornings, steady courage, and quiet joys that linger long after midnight.',
-    })}`;
-    QRCode.toDataURL(shareUrl, {
-      margin: 1,
-      width: 140,
-      color: {
-        dark: draft.theme === 'ivory' ? '#1C1917' : '#F5EFE3',
-        light: '#00000000',
-      },
-    })
+    const nextShareUrl = buildWishShareUrl(draft);
+    setShareUrl(nextShareUrl);
+    setQrError(false);
+
+    generateScannableQrDataUrl(nextShareUrl, 360)
       .then((url) => {
         if (!cancelled) setQrUrl(url);
       })
       .catch(() => {
-        if (!cancelled) setQrUrl(null);
+        if (!cancelled) {
+          setQrUrl(null);
+          setQrError(true);
+        }
       });
+
     return () => {
       cancelled = true;
     };
@@ -111,6 +113,32 @@ export function GreetingCardPreview({
     draft.locale,
     draft.stickers,
   ]);
+
+  const handleCopyQrLink = async () => {
+    if (!shareUrl) return;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedQrLink(true);
+      window.setTimeout(() => setCopiedQrLink(false), 2200);
+    } catch {
+      // Ignore clipboard failures in restricted browsers
+    }
+  };
+
+  const handleOpenQrLink = () => {
+    if (!shareUrl) return;
+    try {
+      const parsed = new URL(shareUrl);
+      const decoded = decodeWishParams(parsed.search);
+      if (decoded && onOpenQrEnvelope) {
+        onOpenQrEnvelope(decoded);
+        return;
+      }
+    } catch {
+      // Fall back to copying link
+    }
+    void handleCopyQrLink();
+  };
 
   const handleStickerPointerDown = (e: ReactPointerEvent<HTMLButtonElement>, sticker: PlacedSticker) => {
     if (!canEditStickers) return;
@@ -190,8 +218,11 @@ export function GreetingCardPreview({
             {/* FRONT FACE */}
             <div
               ref={frontFaceRef}
-              onClick={() => canEditStickers && onSelectSticker?.(null)}
-              className="card-face col-start-1 row-start-1 relative rounded-2xl p-6 sm:p-9 lg:p-11 overflow-hidden min-h-[340px] sm:min-h-[390px] lg:aspect-[3/2] flex flex-col justify-between"
+              aria-hidden={flipped}
+              onClick={() => canEditStickers && !flipped && onSelectSticker?.(null)}
+              className={`card-face col-start-1 row-start-1 relative rounded-2xl p-6 sm:p-9 lg:p-11 overflow-hidden min-h-[340px] sm:min-h-[390px] lg:aspect-[3/2] flex flex-col justify-between ${
+                flipped ? 'pointer-events-none' : ''
+              }`}
               style={{
                 background: `linear-gradient(145deg, ${palette.bg} 0%, ${palette.surface} 100%)`,
                 color: palette.ink,
@@ -388,7 +419,10 @@ export function GreetingCardPreview({
 
             {/* BACK KEEPSAKE FACE */}
             <div
-              className="card-face card-face-back col-start-1 row-start-1 relative rounded-2xl p-6 sm:p-9 lg:p-11 overflow-hidden min-h-[340px] sm:min-h-[390px] lg:aspect-[3/2] flex flex-col items-center justify-between text-center"
+              aria-hidden={!flipped}
+              className={`card-face card-face-back col-start-1 row-start-1 relative rounded-2xl p-6 sm:p-9 lg:p-11 overflow-hidden min-h-[340px] sm:min-h-[390px] lg:aspect-[3/2] flex flex-col items-center justify-between text-center ${
+                flipped ? '' : 'pointer-events-none'
+              }`}
               style={{
                 background: `linear-gradient(155deg, ${palette.surface} 0%, ${palette.bg} 100%)`,
                 color: palette.ink,
@@ -411,19 +445,19 @@ export function GreetingCardPreview({
                 </p>
               </div>
 
-              {/* Monogram Emblem + QR Code */}
-              <div className="relative z-10 flex flex-col sm:flex-row items-center justify-center gap-6 sm:gap-10 my-auto py-4">
+              {/* Monogram Emblem + Scannable High-Contrast QR Code */}
+              <div className="relative z-10 flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-9 my-auto py-2">
                 <div className="flex flex-col items-center">
                   <div
-                    className="w-20 h-20 sm:w-24 sm:h-24 rounded-full flex items-center justify-center border relative"
+                    className="w-16 h-16 sm:w-22 sm:h-22 rounded-full flex items-center justify-center border relative"
                     style={{ borderColor: palette.border }}
                   >
                     <div
-                      className="w-16 h-16 sm:w-20 sm:h-20 rounded-full flex items-center justify-center border border-dashed"
+                      className="w-13 h-13 sm:w-18 sm:h-18 rounded-full flex items-center justify-center border border-dashed"
                       style={{ borderColor: palette.border }}
                     >
                       <span
-                        className="font-display italic text-xl sm:text-2xl tracking-wide"
+                        className="font-display italic text-lg sm:text-2xl tracking-wide"
                         style={{ color: palette.accent }}
                       >
                         {recipientInitial}·{senderInitial}
@@ -431,7 +465,7 @@ export function GreetingCardPreview({
                     </div>
                   </div>
                   <p
-                    className="mt-3 text-xs font-medium"
+                    className="mt-2.5 text-xs font-medium"
                     style={{ color: palette.ink }}
                   >
                     {displayRecipient}
@@ -441,32 +475,64 @@ export function GreetingCardPreview({
                   </p>
                 </div>
 
-                {qrUrl && (
+                {qrUrl ? (
                   <div className="flex flex-col items-center">
-                    <div
-                      className="p-2 rounded-lg border"
-                      style={{
-                        borderColor: palette.border,
-                        backgroundColor:
-                          draft.theme === 'ivory'
-                            ? 'rgba(28, 25, 23, 0.04)'
-                            : 'rgba(255, 255, 255, 0.04)',
-                      }}
+                    <button
+                      type="button"
+                      onClick={handleOpenQrLink}
+                      title={onOpenQrEnvelope ? 'Preview sealed envelope from this QR link' : 'Copy shareable link'}
+                      aria-label={onOpenQrEnvelope ? `Test QR link and open sealed envelope for ${displayRecipient}` : `Copy QR link for ${displayRecipient}`}
+                      className="p-1.5 rounded-xl bg-white border border-[#E5C27A]/55 shadow-md hover:scale-[1.03] transition-transform cursor-pointer focus-visible:outline-none"
                     >
                       <img
+                        data-testid="card-qr-image"
+                        data-share-url={shareUrl}
                         src={qrUrl}
-                        alt={`QR code linking to sealed 2027 card for ${displayRecipient}`}
-                        className="w-20 h-20 sm:w-24 sm:h-24"
+                        alt={`Scannable QR code linking to sealed 2027 card for ${displayRecipient}`}
+                        className="w-28 h-28 sm:w-32 sm:h-32 block rounded-md [image-rendering:pixelated]"
                       />
-                    </div>
+                    </button>
                     <p
-                      className="mt-2 text-[11px]"
+                      className="mt-2 text-[11px] font-medium"
                       style={{ color: palette.muted }}
                     >
                       Scan to unseal online
                     </p>
+                    <div className="mt-1.5 flex items-center gap-3 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={handleCopyQrLink}
+                        className="inline-flex items-center gap-1 underline underline-offset-4 cursor-pointer transition-opacity hover:opacity-100 opacity-85"
+                        style={{ color: palette.accent }}
+                      >
+                        {copiedQrLink ? (
+                          <>
+                            <Check className="w-3 h-3" aria-hidden="true" />
+                            Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" aria-hidden="true" />
+                            Copy Link
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void downloadQrPng(draft)}
+                        className="inline-flex items-center gap-1 underline underline-offset-4 cursor-pointer transition-opacity hover:opacity-100 opacity-85"
+                        style={{ color: palette.accent }}
+                      >
+                        <Download className="w-3 h-3" aria-hidden="true" />
+                        Save QR
+                      </button>
+                    </div>
                   </div>
-                )}
+                ) : qrError ? (
+                  <p className="text-xs max-w-[180px]" style={{ color: palette.muted }}>
+                    Unable to generate QR preview. Try shortening your message.
+                  </p>
+                ) : null}
               </div>
 
               <div className="relative z-10 flex items-center gap-2 text-[11px] pb-1" style={{ color: palette.muted }}>
